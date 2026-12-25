@@ -121,7 +121,7 @@ jobs:
               git push origin HEAD:main
             fi
           fi
-      - name: Schedule 3-day retry on failure
+      - name: Schedule next-day retry on failure
         if: failure() && steps.renewal.outcome == 'failure'
         env:
           GH_TOKEN: ${{ secrets.PAT_WITH_WORKFLOW_SCOPE }}
@@ -130,7 +130,7 @@ jobs:
           import os, re
           from datetime import datetime, timedelta, timezone
           path = '.github/workflows/renewal.yml'
-          retry_day = datetime.now(timezone.utc).date() + timedelta(days=3)
+          retry_day = datetime.now(timezone.utc).date() + timedelta(days=1)
           new_cron = f'0 0 {retry_day.day} {retry_day.month} *'
           next_date = retry_day.isoformat()
           with open(path, 'r') as f:
