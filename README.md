@@ -193,6 +193,8 @@
 | `EMAIL_USERNAME`          | `your_email@gmail.com`          | 您的完整邮箱地址。                                                                                                                                      |
 | `EMAIL_PASSWORD`          | `abcd efgh ijkl mnop`           | 您的邮箱**应用专用密码**。                                                                                                                              |
 | `NOTIFICATION_EMAIL`      | `your_notify_email@example.com` | **(可选)** 用于接收运行报告的邮箱地址（未设置时跳过发送）。                                                                                             |
+| `TG_BOT_TOKEN`           | `123456:ABC-DEF...`            | **(可选)** Telegram Bot 的 Token，从 [@BotFather](https://t.me/BotFather) 创建机器人后获取；与 `TG_CHAT_ID` 同时设置才发送 Telegram 通知。 |
+| `TG_CHAT_ID`             | `123456789`                   | **(可选)** 接收通知的 Telegram 用户/群组 ID，从 [@userinfobot](https://t.me/userinfobot) 获取；与 `TG_BOT_TOKEN` 同时设置才发送 Telegram 通知。 |
 | `SMTP_HOST`               | `smtp.gmail.com`                | **(可选)** 手动指定 SMTP 服务器。若不提供，将尝试从 IMAP 配置推断。                                                                                     |
 | `SMTP_PORT`               | `587`                           | **(可选)** 手动指定 SMTP 端口。`465` 自动使用 `SMTP_SSL`，其余端口使用 `STARTTLS`（默认 `587`）。                                                      |
 | `PAT_WITH_WORKFLOW_SCOPE` | `github_pat_xxxx`               | **(推荐)** 用于动态调度的 [Fine-grained PAT](https://github.com/settings/personal-access-tokens/new)。需设置权限：`Contents` (RW) 和 `Workflows` (RW)。 |

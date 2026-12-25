@@ -19,7 +19,7 @@ from bs4 import BeautifulSoup
 import imaplib
 import email
 from email.message import Message
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 import smtplib
 from email.mime.text import MIMEText
@@ -76,6 +76,8 @@ EMAIL_HOST = os.getenv("EMAIL_HOST", "")
 EMAIL_USERNAME = os.getenv("EMAIL_USERNAME", "")
 EMAIL_PASSWORD = os.getenv("EMAIL_PASSWORD", "")
 NOTIFICATION_EMAIL = os.getenv("NOTIFICATION_EMAIL", "")
+TG_BOT_TOKEN = os.getenv("TG_BOT_TOKEN", "")
+TG_CHAT_ID = os.getenv("TG_CHAT_ID", "")
 
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
@@ -167,6 +169,8 @@ class BotConfig:
     email_username: str = ""
     email_password: str = ""
     notification_email: str = ""
+    tg_bot_token: str = ""
+    tg_chat_id: str = ""
     smtp_host: str = ""
     smtp_port: int = 587
     github_output: str = ""
@@ -197,6 +201,8 @@ class BotConfig:
             email_username=os.getenv("EMAIL_USERNAME", EMAIL_USERNAME),
             email_password=os.getenv("EMAIL_PASSWORD", EMAIL_PASSWORD),
             notification_email=os.getenv("NOTIFICATION_EMAIL", NOTIFICATION_EMAIL),
+            tg_bot_token=os.getenv("TG_BOT_TOKEN", TG_BOT_TOKEN),
+            tg_chat_id=os.getenv("TG_CHAT_ID", TG_CHAT_ID),
             smtp_host=smtp_host,
             smtp_port=smtp_port,
             github_output=os.getenv("GITHUB_OUTPUT", GITHUB_OUTPUT),
@@ -510,6 +516,78 @@ class EmailNotifier:
             self.log_fn("状态通知邮件已成功发送！", LogLevel.CELEBRATION)
         except (smtplib.SMTPException, OSError) as e:
             self.log_fn(f"发送邮件失败: {e}", LogLevel.ERROR)
+
+
+class TelegramNotifier:
+    """Telegram 状态通知发送器。
+
+    仅当 TG_BOT_TOKEN 与 TG_CHAT_ID 两个环境变量都配置时才发送；
+    未配置时静默跳过。发送失败只记日志，绝不抛出异常影响主流程。
+    """
+
+    _MAX_MESSAGE_LENGTH = 4000
+    _KEYWORDS = ("服务器", "续约", "到期", "下次续约", "失败", "错误", "异常")
+
+    def __init__(
+        self, config: BotConfig, log_fn: Callable[[str, LogLevel], None]
+    ) -> None:
+        self.config = config
+        self.log_fn = log_fn
+
+    def _build_message(self, subject_status: str, log_messages: list[str]) -> str:
+        """由运行状态 + 服务器/到期相关日志拼出简短中文报告。"""
+        now = datetime.now(timezone(timedelta(hours=8))).strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+        lines = [f"🖥️ Euserv 续约报告：{subject_status}", f"🕐 运行时间：{now}（北京时间）"]
+        detail = []
+        for msg in log_messages:
+            text = msg.strip()
+            if not text:
+                continue
+            if any(k in text for k in self._KEYWORDS):
+                detail.append(text)
+        # 去重并只保留最后 8 条，避免消息过长
+        seen: set[str] = set()
+        unique: list[str] = []
+        for line in detail:
+            if line not in seen:
+                seen.add(line)
+                unique.append(line)
+        for line in unique[-8:]:
+            lines.append(f"• {line}")
+        if not unique:
+            lines.append("• 本次运行无服务器详情日志。")
+        message = "\n".join(lines)
+        return message[: self._MAX_MESSAGE_LENGTH]
+
+    def send_status_message(
+        self, subject_status: str, log_messages: list[str]
+    ) -> None:
+        """发送 Telegram 状态通知；任何失败都只记日志、不抛出。"""
+        if not (self.config.tg_bot_token and self.config.tg_chat_id):
+            self.log_fn(
+                "Telegram 通知所需的一个或多个 Secrets 未设置，跳过发送。",
+                LogLevel.INFO,
+            )
+            return
+        text = self._build_message(subject_status, log_messages)
+        url = f"https://api.telegram.org/bot{self.config.tg_bot_token}/sendMessage"
+        try:
+            resp = requests.post(
+                url,
+                json={"chat_id": self.config.tg_chat_id, "text": text},
+                timeout=API_TIMEOUT_SECONDS,
+            )
+            if resp.status_code == 200 and resp.json().get("ok"):
+                self.log_fn("Telegram 通知已成功发送！", LogLevel.CELEBRATION)
+            else:
+                self.log_fn(
+                    f"发送 Telegram 通知失败: HTTP {resp.status_code}",
+                    LogLevel.ERROR,
+                )
+        except Exception as e:  # noqa: BLE001 - 通知失败绝不能影响主流程
+            self.log_fn(f"发送 Telegram 通知失败: {e}", LogLevel.ERROR)
 
 
 class CaptchaSolver:
@@ -883,6 +961,7 @@ class RenewalBot:
         self._ssl_context: ssl.SSLContext | None = None
         self._captcha_solver = CaptchaSolver(self.config, self.log)
         self._email_notifier = EmailNotifier(self.config, self.log)
+        self._telegram_notifier = TelegramNotifier(self.config, self.log)
         self._pin_client = ImapPinClient(self.config, self.log)
 
     @property
@@ -927,6 +1006,17 @@ class RenewalBot:
     def send_status_email(self, subject_status: str) -> None:
         """发送状态通知邮件。"""
         self._email_notifier.send_status_email(subject_status, self.log_messages)
+
+    def send_status_notifications(self, subject_status: str) -> None:
+        """同时发送邮件与 Telegram 状态通知。
+
+        两者相互独立：邮件未配置不影响 Telegram，Telegram 发送失败
+        只记日志，不会抛出异常影响主流程。
+        """
+        self.send_status_email(subject_status)
+        self._telegram_notifier.send_status_message(
+            subject_status, self.log_messages
+        )
 
     # ==================== OCR 相关 ====================
 
@@ -1500,7 +1590,7 @@ class RenewalBot:
         if not config_ok:
             self.log(f"必要的配置未设置: {', '.join(missing)}", LogLevel.ERROR)
             if self.log_messages:
-                self.send_status_email("配置错误")
+                self.send_status_notifications("配置错误")
             return EXIT_FAILURE
 
         # [Critical #3] 默认失败关闭，只有完整成功路径才更新为成功
@@ -1559,7 +1649,7 @@ class RenewalBot:
             )
         finally:
             self._cleanup()  # 关闭 HTTP Session
-            self.send_status_email(status)
+            self.send_status_notifications(status)
 
         return exit_code
 
