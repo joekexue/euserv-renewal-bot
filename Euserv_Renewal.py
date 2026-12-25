@@ -1499,11 +1499,20 @@ class RenewalBot:
             self._output_next_schedule(str(earliest_date))
 
     def _output_next_schedule(self, date_str: str) -> None:
-        """输出下次续约日期的 cron 表达式到 GITHUB_OUTPUT。"""
+        """输出下次运行日期的 cron 表达式到 GITHUB_OUTPUT。
+
+        提前 3 天跑：下次运行日 = 可续约日期 - 3 天。
+        若提前日已过（比如提前那天跑完发现还不能续），则排到可续约日当天，
+        避免重复排到已经过去的日期导致不再触发。
+        """
         try:
             dt = date.fromisoformat(date_str)
-            cron_expr = f"0 0 {dt.day} {dt.month} *"
+            run_date = dt - timedelta(days=3)
+            if run_date <= date.today():
+                run_date = dt
+            cron_expr = f"0 0 {run_date.day} {run_date.month} *"
             self.log(f"📅 下次续约日期: {date_str}", LogLevel.INFO)
+            self.log(f"🔄 下次运行日期（提前 3 天）: {run_date.isoformat()}", LogLevel.INFO)
             self.log(f"🔄 设置下次运行 cron: {cron_expr}", LogLevel.INFO)
             output_path = self.config.github_output or GITHUB_OUTPUT
             if not output_path:
