@@ -534,12 +534,27 @@ class TelegramNotifier:
         self.config = config
         self.log_fn = log_fn
 
+    _STATUS_EMOJI = {"成功": "✅", "跳过": "⏭️", "失败": "❌", "配置错误": "⚠️", "异常": "⚠️"}
+
     def _build_message(self, subject_status: str, log_messages: list[str]) -> str:
-        """由运行状态 + 服务器/到期相关日志拼出简短中文报告。"""
+        """由运行状态 + 服务器/到期相关日志拼出简短中文报告（HTML 格式）。
+
+        版式：标题 + 状态 + 时间，分割线后是服务器详情，
+        下次续约/运行日期单独成行，失败 3 次以上的登录失败单独列在末尾。
+        """
+        import html as _html
+
         now = datetime.now(timezone(timedelta(hours=8))).strftime(
             "%Y-%m-%d %H:%M:%S"
         )
-        lines = [f"🖥️ Euserv 续约报告：{subject_status}", f"🕐 运行时间：{now}（北京时间）"]
+        emoji = self._STATUS_EMOJI.get(subject_status, "ℹ️")
+        status = _html.escape(subject_status)
+        lines = [
+            f"<b>🖥️ Euserv 续约报告</b>",
+            f"状态：{emoji} <b>{status}</b>",
+            f"🕐 {now}（北京时间）",
+            "─────────────────",
+        ]
         detail = []
         # 登录尝试失败：只有失败满 3 次及以上才单独写进通知，
         # 1~2 次属于脚本重试时常见的偶发失败（如证书链补全前那次），不提醒
@@ -550,6 +565,9 @@ class TelegramNotifier:
                 continue
             if "登录尝试失败" in text and login_fail_count < 3:
                 continue
+            # 去掉纯过程性的两行，报告只留结果
+            if text in ("正在访问服务器列表页面...",) or text.startswith("发现 ") and text.endswith("台服务器合同"):
+                continue
             if any(k in text for k in self._KEYWORDS):
                 detail.append(text)
         # 去重并只保留最后 8 条，避免消息过长
@@ -559,8 +577,22 @@ class TelegramNotifier:
             if line not in seen:
                 seen.add(line)
                 unique.append(line)
-        for line in unique[-8:]:
-            lines.append(f"• {line}")
+        servers = [l for l in unique if "服务器" in l and "下次" not in l]
+        dates = [l for l in unique if "下次" in l]
+        others = [l for l in unique if l not in servers and l not in dates]
+        if servers:
+            lines.append("<b>📋 服务器</b>")
+            for line in servers[-8:]:
+                lines.append(f"• {_html.escape(line)}")
+        if dates:
+            for line in dates:
+                clean = line.lstrip("📅🔄 ").strip()
+                icon = "📅" if "续约日期" in clean else "🔄"
+                lines.append(f"{icon} {_html.escape(clean)}")
+        if others:
+            lines.append("<b>详情</b>")
+            for line in others[-8:]:
+                lines.append(f"• {_html.escape(line)}")
         if not unique:
             lines.append("• 本次运行无服务器详情日志。")
         message = "\n".join(lines)
@@ -581,7 +613,11 @@ class TelegramNotifier:
         try:
             resp = requests.post(
                 url,
-                json={"chat_id": self.config.tg_chat_id, "text": text},
+                json={
+                    "chat_id": self.config.tg_chat_id,
+                    "text": text,
+                    "parse_mode": "HTML",
+                },
                 timeout=API_TIMEOUT_SECONDS,
             )
             if resp.status_code == 200 and resp.json().get("ok"):
