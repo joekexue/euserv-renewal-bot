@@ -541,9 +541,14 @@ class TelegramNotifier:
         )
         lines = [f"🖥️ Euserv 续约报告：{subject_status}", f"🕐 运行时间：{now}（北京时间）"]
         detail = []
+        # 登录尝试失败：只有失败满 3 次及以上才单独写进通知，
+        # 1~2 次属于脚本重试时常见的偶发失败（如证书链补全前那次），不提醒
+        login_fail_count = sum(1 for m in log_messages if "登录尝试失败" in m)
         for msg in log_messages:
             text = msg.strip()
             if not text:
+                continue
+            if "登录尝试失败" in text and login_fail_count < 3:
                 continue
             if any(k in text for k in self._KEYWORDS):
                 detail.append(text)
