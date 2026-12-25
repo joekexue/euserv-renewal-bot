@@ -1,7 +1,7 @@
 name: Euserv VPS Renewal
 on:
   schedule:
-    - cron: 0 0 6 1 *
+    - cron: 0 0 3 1 *
   workflow_dispatch:
 permissions:
   contents: read
@@ -121,7 +121,7 @@ jobs:
               git push origin HEAD:main
             fi
           fi
-      - name: Schedule next-day retry on failure
+      - name: Schedule 3-day retry on failure
         if: failure() && steps.renewal.outcome == 'failure'
         env:
           GH_TOKEN: ${{ secrets.PAT_WITH_WORKFLOW_SCOPE }}
@@ -130,9 +130,9 @@ jobs:
           import os, re
           from datetime import datetime, timedelta, timezone
           path = '.github/workflows/renewal.yml'
-          tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
-          new_cron = f'0 0 {tomorrow.day} {tomorrow.month} *'
-          next_date = tomorrow.isoformat()
+          retry_day = datetime.now(timezone.utc).date() + timedelta(days=3)
+          new_cron = f'0 0 {retry_day.day} {retry_day.month} *'
+          next_date = retry_day.isoformat()
           with open(path, 'r') as f:
               content = f.read()
           updated = re.sub(r'(- cron: ).*', lambda m: m.group(1) + new_cron, content, count=1)
