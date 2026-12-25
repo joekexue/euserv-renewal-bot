@@ -1501,14 +1501,16 @@ class RenewalBot:
     def _output_next_schedule(self, date_str: str) -> None:
         """输出下次运行日期的 cron 表达式到 GITHUB_OUTPUT。
 
-        在可续约日期后 3 天跑：下次运行日 = 可续约日期 + 3 天。
+        可续约日当天就跑：下次运行日 = 可续约日期本身。
+        若当天跑失败，工作流里的失败重试步骤会把 cron 改到 3 天后，
+        一直重试到成功为止；成功后这里输出的会是新的可续约日期。
         """
         try:
             dt = date.fromisoformat(date_str)
-            run_date = dt + timedelta(days=3)
+            run_date = dt
             cron_expr = f"0 0 {run_date.day} {run_date.month} *"
             self.log(f"📅 下次续约日期: {date_str}", LogLevel.INFO)
-            self.log(f"🔄 下次运行日期（续约日后 3 天）: {run_date.isoformat()}", LogLevel.INFO)
+            self.log(f"🔄 下次运行日期（续约日当天）: {run_date.isoformat()}", LogLevel.INFO)
             self.log(f"🔄 设置下次运行 cron: {cron_expr}", LogLevel.INFO)
             output_path = self.config.github_output or GITHUB_OUTPUT
             if not output_path:
