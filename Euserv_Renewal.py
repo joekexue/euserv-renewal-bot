@@ -1008,12 +1008,12 @@ class RenewalBot:
         self._email_notifier.send_status_email(subject_status, self.log_messages)
 
     def send_status_notifications(self, subject_status: str) -> None:
-        """同时发送邮件与 Telegram 状态通知。
+        """只发送 Telegram 状态通知，不发邮件。
 
-        两者相互独立：邮件未配置不影响 Telegram，Telegram 发送失败
-        只记日志，不会抛出异常影响主流程。
+        邮件通知已按用户要求关闭：这里不再调用 send_status_email，
+        只调 Telegram；Telegram 发送失败只记日志，不会抛出异常影响主流程。
+        注意：EMAIL_* 仍用于 IMAP 取 PIN 码，与通知邮件无关，不受影响。
         """
-        self.send_status_email(subject_status)
         self._telegram_notifier.send_status_message(
             subject_status, self.log_messages
         )
